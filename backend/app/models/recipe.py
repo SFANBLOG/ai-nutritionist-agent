@@ -14,9 +14,9 @@ from sqlalchemy import (
     Text,
 )
 from sqlalchemy.orm import relationship
-from sqlalchemy.sql import func
 
 from app.core.database import Base
+from app.core.time_utils import now_cn
 
 
 class RecipeStatus(str, enum.Enum):
@@ -60,7 +60,7 @@ class TastePreference(Base):
     # 类型: favorite_food / disliked_food / cuisine / allergy / goal
     preference_type = Column(String(50), nullable=False, comment="偏好类型")
     preference_value = Column(String(200), nullable=False, comment="偏好值")
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_at = Column(DateTime(timezone=True), default=now_cn)
 
     user = relationship("User", backref="taste_preferences")
 
@@ -91,8 +91,8 @@ class Recipe(Base):
     reviewed_at = Column(DateTime(timezone=True), comment="确认时间")
     revision_count = Column(Integer, default=0, comment="人工请求修订次数")
     human_notes = Column(Text, comment="最近一次人工修订意见")
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    created_at = Column(DateTime(timezone=True), default=now_cn)
+    updated_at = Column(DateTime(timezone=True), default=now_cn, onupdate=now_cn)
 
     user = relationship("User", backref="recipes")
     health_report = relationship("HealthReport", backref="recipes")
@@ -118,7 +118,7 @@ class DailyMenu(Base):
     total_carbohydrate = Column(Float, default=0)
     total_fat = Column(Float, default=0)
     notes = Column(Text, comment="当日备注/饮食建议(JSON 或文本)")
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_at = Column(DateTime(timezone=True), default=now_cn)
 
     user = relationship("User", backref="daily_menus")
     recipe = relationship("Recipe", back_populates="daily_menus")
@@ -140,7 +140,7 @@ class Meal(Base):
     meal_type = Column(_enum(MealType), nullable=False)
     target_calories = Column(Integer, default=0)
     actual_calories = Column(Integer, default=0)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_at = Column(DateTime(timezone=True), default=now_cn)
 
     menu = relationship("DailyMenu", back_populates="meals")
     dishes = relationship(
@@ -168,6 +168,6 @@ class Dish(Base):
     fat = Column(Float, default=0)
     fiber = Column(Float, default=0)
     tips = Column(Text, comment="健康提示")
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_at = Column(DateTime(timezone=True), default=now_cn)
 
     meal = relationship("Meal", back_populates="dishes")

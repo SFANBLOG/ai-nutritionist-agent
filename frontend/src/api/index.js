@@ -92,6 +92,11 @@ const api = {
         headers: { 'Content-Type': 'multipart/form-data' }
       })
   },
+  agent: {
+    chat: (data) => apiClient.post('/agent/chat', data),
+    memory: () => apiClient.get('/agent/memory'),
+    clearSession: () => apiClient.delete('/agent/memory/session')
+  },
   system: {
     health: () => apiClient.get('/health')
   }

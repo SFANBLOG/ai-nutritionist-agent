@@ -32,9 +32,12 @@ RUN set -eux; \
 COPY requirements.txt .
 # 关键:先安装 CPU 版 torch。否则 pip 会从 PyPI 拉取 CUDA 版 torch,并连带下载
 # cudnn/cublas/nccl/cuda-toolkit 等数 GB 的 NVIDIA 依赖(容器为纯 CPU 场景,BGE 推理不需要 CUDA)。
+# 注意:这 torch + sentence-transformers + pymilvus + minio 属于 requirements.txt 中
+# 刻意不装的"可选重依赖"(托管平台构建有 600s 上限,装了会超时);本镜像要完整能力,故在此显式安装。
 RUN pip install --upgrade pip \
  && pip install torch --index-url https://download.pytorch.org/whl/cpu \
- && pip install -r requirements.txt
+ && pip install -r requirements.txt \
+ && pip install sentence-transformers pymilvus minio
 
 # 预下载 BGE 模型,保证容器内离线可用(失败不阻断构建,运行时可回退哈希向量)
 RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-small-zh-v1.5')" \

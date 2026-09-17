@@ -1,7 +1,15 @@
 # ============================================
-# AI 营养师 Agent - 后端依赖(含 BGE / Milvus / MinIO)
-# 用于 Docker 镜像与完整功能部署
+# AI 营养师 Agent - 后端核心依赖
 # ============================================
+# 设计原则:**只装运行必需的中量级依赖**,重依赖(本地向量模型/向量库/对象存储)见文件末尾
+# 的"可选重依赖"段。原因:
+#   1) 托管平台构建有硬性时长上限(实测 600s),而 sentence-transformers 会连带下载
+#      torch(默认 PyPI 轮子 ~550MB),在慢速网络下必然构建超时;
+#   2) 平台模式下这些能力本就自动降级(embedding→哈希、向量库→进程内、对象存储→本地磁盘),
+#      运行期完全不会 import 它们(源码中均为懒加载 + try 兜底)。
+# 需要完整能力(本地 BGE / Milvus / MinIO)时,见下方"可选重依赖"段或直接用 backend/Dockerfile。
+# ============================================
+
 # Web 框架
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
@@ -17,23 +25,16 @@ email-validator>=2.1.0
 python-jose[cryptography]>=3.3.0
 bcrypt>=4.0.1
 
-# LLM / Agent
-langchain>=0.2.0
+# LLM / Agent 编排
+# 注意:只需 langgraph + langchain-core + langchain-openai。
+# 刻意**不装** langchain 元包——它会连带拉入 langchain-community 及 pandas/numpy 等
+# 数十 MB 的大包,而本项目从未 import 它(全项目仅用到 langgraph/langchain_core/langchain_openai)。
+langgraph>=0.1.0
 langchain-core>=0.2.0
 langchain-openai>=0.1.0
-langgraph>=0.1.0
 openai>=1.30.0
 
-# 向量化(BGE 本地模型)
-sentence-transformers>=2.7.0
-
-# 向量库(Milvus)
-pymilvus>=2.4.0
-
-# 对象存储(MinIO)
-minio>=7.2.0
-
-# PDF 文本抽取(可选,用于上传 PDF 体检报告)
+# PDF 文本抽取(用于上传 PDF 体检报告)
 pypdf>=4.0.0
 
 # 工具
@@ -43,3 +44,18 @@ httpx>=0.27.0
 # MySQL 支持(使用 MySQL 时必需;仅用 SQLite 可忽略)
 pymysql>=1.1.0
 cryptography>=42.0.0
+
+
+# ============================================
+# 可选重依赖(默认不随核心安装,按需启用)
+# ============================================
+# 启用方式,二选一:
+#   A. 用 backend/Dockerfile 构建镜像 —— 已内置下面三项,开箱即得完整能力;
+#   B. 裸机运行且需要完整能力 —— 手动补装:
+#        pip install sentence-transformers pymilvus minio
+#
+# sentence-transformers>=2.7.0   # 本地 BGE 中文向量模型(会连带下载 torch,约 550MB)
+# pymilvus>=2.4.0                # Milvus 向量库客户端(不装则自动用进程内向量检索)
+# minio>=7.2.0                   # MinIO 对象存储客户端(不装则自动用本地磁盘存储)
+#
+# 说明:三项缺失均不影响启动——源码中全部为懒加载,失败会记录 warning 并降级。

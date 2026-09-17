@@ -13,6 +13,69 @@ def _pb_data_dir() -> str:
     return (os.environ.get("POCKETBAY_DATA_DIR") or "").strip()
 
 
+# ---------- LLM 配置解析:兼容 OPENAI_* 与 LLM_* 两套命名 ----------
+# 背景:本项目 .env 历史上用过 OPENAI_API_KEY/OPENAI_BASE_URL,后来改成了
+# LLM_API_KEY/LLM_BASE_URL。若代码只认一套,换名后 Key 会被静默忽略
+# → llm_configured=False → 应用悄悄退化成"规则引擎模式"(用户只看到回答变差,无任何报错)。
+# 铁律:**同一前缀的三项必须成套取值**,禁止「新 Key 配旧网关」——那必然 401。
+_LLM_PREFIXES = ("OPENAI", "LLM")
+
+
+def _env_file_pairs() -> dict:
+    """把 backend/.env 解析为键值映射。
+
+    刻意不写回 os.environ:否则无法区分"平台面板注入的真实环境变量"与".env 里的值",
+    会导致面板里改的配置被静默忽略。
+    """
+    path = BASE_DIR / ".env"
+    pairs: dict = {}
+    if not path.exists():
+        return pairs
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except Exception:  # noqa: BLE001
+        return pairs
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        pairs[key.strip()] = value.strip().strip('"').strip("'")
+    return pairs
+
+
+def _read_llm_pair(src: dict):
+    """从一份键值映射里取**完整成套**的 LLM 配置。
+
+    返回 (prefix, {"api_key","base_url","model"});缺 KEY 或缺 BASE_URL 视为不成套,返回 (None, {})。
+    """
+    for prefix in _LLM_PREFIXES:
+        api_key = (src.get(f"{prefix}_API_KEY") or "").strip()
+        base_url = (src.get(f"{prefix}_BASE_URL") or "").strip()
+        if api_key and base_url:
+            return prefix, {
+                "api_key": api_key,
+                "base_url": base_url,
+                "model": (src.get(f"{prefix}_MODEL") or "").strip(),
+            }
+    return None, {}
+
+
+def _resolve_llm_config():
+    """按优先级解析 LLM 配置:真实环境(成套) > .env(成套);半套一律不采用。
+
+    真实环境优先,是为了让托管平台面板里注入的变量能覆盖 .env 里的旧值。
+    """
+    for origin, src in (("env", os.environ), ("dotenv", _env_file_pairs())):
+        prefix, values = _read_llm_pair(src)
+        if values:
+            return f"{origin}:{prefix}", values
+    return "none", {}
+
+
+LLM_CONFIG_SOURCE, _RESOLVED_LLM = _resolve_llm_config()
+
+
 # 运行时数据目录:
 #   平台注入 POCKETBAY_DATA_DIR(如 /data 持久卷)时用它,保证跨更新不丢数据;
 #   否则沿用 backend/data(本地与 Docker 行为不变)。
@@ -67,9 +130,11 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
 
     # ---------- LLM(兼容 OpenAI 协议:OpenAI / DeepSeek / 通义千问等) ----------
-    OPENAI_API_KEY: str = "sk-your-openai-api-key"
-    OPENAI_BASE_URL: str = "https://api.deepseek.com/v1"
-    LLM_MODEL: str = "deepseek-chat"
+    # 默认值取自上面 _resolve_llm_config() 的成套解析结果(支持 OPENAI_* / LLM_* 两种写法),
+    # 真实环境变量仍可覆盖。三项(KEY/BASE_URL/MODEL)永远同源,不会混搭网关。
+    OPENAI_API_KEY: str = _RESOLVED_LLM.get("api_key") or "sk-your-openai-api-key"
+    OPENAI_BASE_URL: str = _RESOLVED_LLM.get("base_url") or "https://api.deepseek.com/v1"
+    LLM_MODEL: str = _RESOLVED_LLM.get("model") or "deepseek-chat"
     LLM_TEMPERATURE: float = 0.7
     LLM_TIMEOUT: int = 120
 
@@ -125,6 +190,11 @@ class Settings(BaseSettings):
     # 人工请求修订的最大次数(超出后再次请求仅追加记录,不再自动重跑,由人工兜底)
     MAX_REVISION_REQUESTS: int = 3
 
+    # ---------- 限流(Web 服务层防刷) ----------
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_CHAT_REQUESTS: int = 20  # 窗口内每用户对话请求上限
+    RATE_LIMIT_WINDOW_SECONDS: int = 60  # 滑动窗口长度(秒)
+
     # ---------- 多日菜单 ----------
     MENU_DEFAULT_DAYS: int = 1
     MENU_MAX_DAYS: int = 90
@@ -150,6 +220,19 @@ class Settings(BaseSettings):
         """是否配置了真实可用的 LLM Key"""
         key = (self.OPENAI_API_KEY or "").strip()
         return bool(key) and not key.startswith("sk-your") and "your-" not in key
+
+    @property
+    def llm_source(self) -> str:
+        """LLM 配置来自哪套命名(env:OPENAI / env:LLM / dotenv:LLM / none),排 401 时先看它"""
+        return LLM_CONFIG_SOURCE
+
+    @property
+    def llm_api_key_masked(self) -> str:
+        """掩码后的 Key(仅前 6 + 后 4),**绝不返回完整 Key**"""
+        key = (self.OPENAI_API_KEY or "").strip()
+        if not key or key.startswith("sk-your"):
+            return ""
+        return f"{key[:6]}****{key[-4:]}" if len(key) > 12 else "****"
 
     @property
     def embedding_provider(self) -> str:

@@ -2,9 +2,9 @@
 import enum
 
 from sqlalchemy import Boolean, Column, DateTime, Enum as SAEnum, Float, Integer, String
-from sqlalchemy.sql import func
 
 from app.core.database import Base
+from app.core.time_utils import now_cn
 
 
 class Gender(str, enum.Enum):
@@ -35,5 +35,5 @@ class User(Base):
     weight = Column(Float, comment="体重(kg)")
     is_active = Column(Boolean, default=True, comment="是否激活")
     is_superuser = Column(Boolean, default=False, comment="是否管理员")
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    created_at = Column(DateTime(timezone=True), default=now_cn)
+    updated_at = Column(DateTime(timezone=True), default=now_cn, onupdate=now_cn)

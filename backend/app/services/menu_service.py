@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.workflow import NutritionAgentWorkflow, _orm_to_profile
 from app.core.config import settings
+from app.core.time_utils import today_cn
 from app.models.recipe import (
     Dish,
     DailyMenu,
@@ -63,7 +64,7 @@ def generate_and_persist(
         days = settings.MENU_PERIOD_MONTH_DAYS
     days = max(1, min(settings.MENU_MAX_DAYS, int(days)))
     if start_date is None:
-        start_date = date.today()
+        start_date = today_cn()
     elif isinstance(start_date, str):
         start_date = date.fromisoformat(start_date)
 

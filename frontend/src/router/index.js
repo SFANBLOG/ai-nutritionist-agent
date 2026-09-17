@@ -10,6 +10,7 @@ const routes = [
       { path: 'health-reports/:id', name: 'HealthReportDetail', component: () => import('@/views/HealthReportDetail.vue'), meta: { title: '报告详情' } },
       { path: 'preferences', name: 'Preferences', component: () => import('@/views/Preferences.vue'), meta: { title: '口味偏好' } },
       { path: 'recipes', name: 'Recipes', component: () => import('@/views/Recipes.vue'), meta: { title: '我的食谱' } },
+      { path: 'assistant', name: 'Assistant', component: () => import('@/views/Assistant.vue'), meta: { title: 'AI 营养助手' } },
       { path: 'recipes/:id', name: 'RecipeDetail', component: () => import('@/views/RecipeDetail.vue'), meta: { title: '食谱详情' } },
       { path: 'profile', name: 'Profile', component: () => import('@/views/Profile.vue'), meta: { title: '个人中心' } }
     ]

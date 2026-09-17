@@ -11,6 +11,9 @@ from app.models.recipe import (
 )
 from app.models.user import Gender, User
 
+from app.models.audit import AuditEvent
+from app.models.memory import DietPlan, DietPlanStatus, MealRecord, NutritionAnalysis
+
 __all__ = [
     "User",
     "Gender",
@@ -23,5 +26,8 @@ __all__ = [
     "MealType",
     "Dish",
     "AuditEvent",
+    "MealRecord",
+    "NutritionAnalysis",
+    "DietPlan",
+    "DietPlanStatus",
 ]
-from app.models.audit import AuditEvent

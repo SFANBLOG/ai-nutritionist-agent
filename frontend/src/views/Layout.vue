@@ -75,12 +75,14 @@ const userStore = useUserStore()
 
 const menus = [
   { path: '/', label: '控制台', icon: 'HomeFilled' },
+  { path: '/assistant', label: 'AI 营养助手', icon: 'ChatDotRound' },
   { path: '/health-reports', label: '健康报告', icon: 'Document' },
   { path: '/recipes', label: '我的食谱', icon: 'Bowl' },
   { path: '/preferences', label: '口味偏好', icon: 'Setting' }
 ]
 
 const activeMenu = computed(() => {
+  if (route.path.startsWith('/assistant')) return '/assistant'
   if (route.path.startsWith('/health-reports')) return '/health-reports'
   if (route.path.startsWith('/recipes')) return '/recipes'
   if (route.path.startsWith('/preferences')) return '/preferences'

@@ -1,9 +1,9 @@
 """健康报告数据模型"""
 from sqlalchemy import JSON, Column, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import relationship
-from sqlalchemy.sql import func
 
 from app.core.database import Base
+from app.core.time_utils import now_cn
 
 
 class HealthReport(Base):
@@ -24,7 +24,8 @@ class HealthReport(Base):
     uric_acid = Column(Float, comment="尿酸(μmol/L)")
     cholesterol = Column(Float, comment="胆固醇(mmol/L)")
     triglycerides = Column(Float, comment="甘油三酯(mmol/L)")
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # 时间由后端按北京时间显式写入,不用数据库 CURRENT_TIMESTAMP(见 time_utils)
+    created_at = Column(DateTime(timezone=True), default=now_cn)
 
     # 关系
     user = relationship("User", backref="health_reports")

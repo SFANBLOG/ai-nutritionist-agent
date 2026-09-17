@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_user
+from app.core.time_utils import now_cn
 from app.models.health_report import HealthReport
 from app.models.recipe import Recipe, RecipeStatus, TastePreference
 from app.models.user import User
@@ -123,9 +124,7 @@ def approve_recipe(
     recipe.review_status = "approved"
     recipe.review_decision = payload.decision or "人工确认通过"
     recipe.reviewed_by = current_user.username
-    from datetime import datetime
-
-    recipe.reviewed_at = datetime.now()
+    recipe.reviewed_at = now_cn()
     db.commit()
     db.refresh(recipe)
     return serialize_recipe(recipe)

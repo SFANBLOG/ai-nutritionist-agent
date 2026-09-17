@@ -2,15 +2,16 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from app.api import auth, files, health_reports, preferences, recipes, users
+from app.api import agent, auth, files, health_reports, preferences, recipes, users
 from app.core.config import settings
 from app.core.database import Base, engine
 from app.core.observability import RequestContextMiddleware
-from app.core.security import get_password_hash
+from app.core.security import get_current_user, get_password_hash
+from app.mcp.server import router as mcp_router
 from app.models.user import User
 
 logging.basicConfig(
@@ -109,6 +110,9 @@ app.include_router(health_reports.router, prefix=PREFIX)
 app.include_router(recipes.router, prefix=PREFIX)
 app.include_router(preferences.router, prefix=PREFIX)
 app.include_router(files.router, prefix=PREFIX)
+# MCP 工具层与 A2A 智能体对话
+app.include_router(mcp_router, prefix=PREFIX)
+app.include_router(agent.router, prefix=PREFIX)
 
 
 @app.get("/", tags=["系统"], summary="根路径")
@@ -123,6 +127,7 @@ def root():
 @app.get("/health", tags=["系统"], summary="健康检查")
 @app.get(f"{PREFIX}/health", tags=["系统"], summary="健康检查(带 API 前缀)", include_in_schema=False)
 def health_check():
+    from app.mcp.tools import registry
     from app.services.knowledge_base import get_knowledge_base
     from app.services.minio_storage import get_storage
 
@@ -139,6 +144,27 @@ def health_check():
         "vector_db_type": settings.VECTOR_DB_TYPE,
         "human_review_gate": settings.HUMAN_REVIEW_GATE,
         "menu_max_days": settings.MENU_MAX_DAYS,
+        "mcp_tools": len(registry.list_names()),
+        "a2a_agents": ["DietAgent", "AllergyAgent", "AnalysisAgent"],
+    }
+
+
+@app.get(f"{PREFIX}/llm/status", tags=["系统"], summary="LLM 配置自检")
+def llm_status(current_user: User = Depends(get_current_user)):
+    """只读自检:一眼看出 LLM 是否生效、走哪个网关、Key 是否配套。
+
+    排查 401 的顺序:先看 config_source / base_url / api_key_masked 是否成套配对,
+    再去打上游的 /models 验证 Key 本身。**本接口绝不回显完整 Key。**
+    """
+    return {
+        "online_mode": settings.llm_configured,
+        "config_source": settings.llm_source,
+        "base_url": settings.OPENAI_BASE_URL,
+        "model": settings.LLM_MODEL,
+        "api_key_masked": settings.llm_api_key_masked,
+        "temperature": settings.LLM_TEMPERATURE,
+        "timeout_seconds": settings.LLM_TIMEOUT,
+        "checked_by": current_user.username,
     }
 
 

@@ -148,9 +148,9 @@ ai-nutritionist-agent/
 │   │   └── default_data.py         # 13 类营养学知识种子数据
 │   ├── scripts/
 │   │   └── reset_admin.py          # 默认管理员密码重置/自检工具
-│   ├── requirements.txt            # 完整依赖(含 BGE / Milvus / MinIO)
-│   ├── requirements-lite.txt       # 轻量依赖(不含 BGE/Milvus/MinIO)
-│   ├── Dockerfile                  # 后端镜像(BGE 预载 + HFT 镜像)
+│   ├── requirements.txt            # 核心依赖(web/ORM/认证/LLM-Agent;重依赖见文末可选段)
+│   ├── requirements-lite.txt       # 轻量依赖(引用 requirements.txt;供 CI 使用)
+│   ├── Dockerfile                  # 后端镜像(额外内置 BGE/torch-CPU/Milvus/MinIO)
 │   ├── .env.example                # 环境变量模板
 │   └── data/ · uploads/            # 运行时生成(SQLite / 本地文件兜底)
 ├── frontend/                       # 前端项目
@@ -195,7 +195,10 @@ venv\Scripts\activate
 # Linux / macOS
 source venv/bin/activate
 
-# 安装依赖(轻量环境可改用 requirements-lite.txt:BGE/Milvus/MinIO 将自动降级)
+# 安装依赖(核心依赖;BGE/Milvus/MinIO 缺失会自动降级)
+# 需要完整能力(本地 BGE + Milvus + MinIO)时再补装:
+#   pip install -r requirements.txt sentence-transformers pymilvus minio
+#   (或直接用 backend/Dockerfile 构建镜像,其中已内置这三项)
 pip install -r requirements.txt
 
 # 配置环境变量
