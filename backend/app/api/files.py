@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import get_current_user
 from app.models.user import User
@@ -34,7 +35,8 @@ async def upload_file(
     content_type = file.content_type or storage._guess_content_type(key)
     storage.put_object(key, data, content_type)
 
-    file_url = f"{router.prefix}/{key}"
+    # 返回带 API 前缀的完整路径(/api/files/{key}),否则前端直链会落到 Vite 未代理的 /files 而 404
+    file_url = f"{settings.API_PREFIX}{router.prefix}/{key}"
     return {
         "file_key": key,
         "file_name": file.filename,

@@ -59,15 +59,39 @@ def _mysql_reachable(timeout: float = 3.0) -> bool:
         return False
 
 
+def _env_file_database_url() -> str | None:
+    """从 backend/.env 读取显式设置的 DATABASE_URL(忽略注释行)。
+
+    用于让 .env 里的显式选择优先于 MySQL 自动探测,
+    避免本机恰好有可达的 MySQL(空壳库)时把后端强行切到无数据的库。
+    """
+    env_path = BACKEND / ".env"
+    if not env_path.exists():
+        return None
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("DATABASE_URL="):
+            val = line.split("=", 1)[1].strip().strip('"').strip("'")
+            return val or None
+    return None
+
+
 def resolve_database_url() -> str:
     """解析实际使用的 DATABASE_URL:
 
     - 用户已通过环境变量设置 -> 直接采用;
+    - backend/.env 显式写了 DATABASE_URL -> 采用(优先于自动探测);
     - 否则探测 MySQL,可达则用 MySQL(默认),不可达则回退 SQLite 并打印提示。
     """
     env_url = os.environ.get("DATABASE_URL")
     if env_url:
         return env_url
+    dotenv_url = _env_file_database_url()
+    if dotenv_url:
+        log(f"采用 backend/.env 显式配置的数据库: {dotenv_url}")
+        return dotenv_url
     if _mysql_reachable():
         log("检测到本地 MySQL,使用 MySQL 作为数据库")
         return MYSQL_URL

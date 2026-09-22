@@ -96,7 +96,7 @@
           </el-upload>
           <div v-if="uploadForm.file_url" class="text-xs text-green-600 mt-1">
             已上传:{{ uploadForm.file_name }}
-            <el-link type="primary" :href="uploadForm.file_url" target="_blank" class="ml-1">
+            <el-link type="primary" :underline="false" class="ml-1" @click="handlePreview">
               预览
             </el-link>
           </div>
@@ -193,6 +193,22 @@ const handleFileUpload = async ({ file }) => {
     uploadForm.file_name = res.file_name
     uploadForm.report_name = uploadForm.report_name || file.name
     ElMessage.success('文件已上传至对象存储,提交后将自动解析')
+  } catch {
+    /* 拦截器已提示 */
+  }
+}
+
+const handlePreview = async () => {
+  if (!uploadForm.file_key) {
+    ElMessage.warning('文件尚未上传')
+    return
+  }
+  try {
+    const blob = await api.files.fetchBlob(uploadForm.file_key)
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank')
+    // 延迟释放,确保新标签已开始加载
+    setTimeout(() => URL.revokeObjectURL(url), 60 * 1000)
   } catch {
     /* 拦截器已提示 */
   }

@@ -90,7 +90,9 @@ const api = {
     upload: (formData) =>
       apiClient.post('/files/upload', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
-      })
+      }),
+    // 预览需携带 JWT,故用鉴权客户端拉取 blob,而非直接 <a href>
+    fetchBlob: (key) => apiClient.get(`/files/${key}`, { responseType: 'blob' })
   },
   agent: {
     chat: (data) => apiClient.post('/agent/chat', data),
