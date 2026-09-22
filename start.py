@@ -71,7 +71,7 @@ def resolve_database_url() -> str:
     if _mysql_reachable():
         log("检测到本地 MySQL,使用 MySQL 作为数据库")
         return MYSQL_URL
-    log("未检测到可用的 MySQL,自动回退到 SQLite(数据文件: %s)", SQLITE_PATH)
+    log(f"未检测到可用的 MySQL,自动回退到 SQLite(数据文件: {SQLITE_PATH})")
     return SQLITE_URL
 
 
