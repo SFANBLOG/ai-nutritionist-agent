@@ -16,7 +16,7 @@ class QualityReviewAgent:
         metrics = state.get("parsed_metrics") or {}
         target_calories = state.get("target_calories") or 1800
 
-        rule_result = self.generator.rule_review(recipe, metrics, target_calories)
+        rule_result = self.generator.rule_review(recipe, metrics, target_calories, state.get("preferences") or [])
         issues = list(rule_result["issues"])
 
         llm_verdict = self._chat(
@@ -37,8 +37,7 @@ class QualityReviewAgent:
         passed = not issues
         forced_pass = False
         if not passed and iteration >= settings.MAX_REVIEW_ITERATIONS:
-            # 达到最大重试次数,带风险提示放行,避免工作流死循环
-            passed = True
+            # 达到上限时停止自动返工，保留未通过结果并要求人工复核
             forced_pass = True
 
         awaiting_human = bool(self.human_gate)

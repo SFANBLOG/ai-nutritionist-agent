@@ -13,9 +13,18 @@
           </p>
         </div>
       </div>
-      <el-button :icon="Printer" @click="handlePrint">打印 / 导出 PDF</el-button>
+      <div><el-button @click="showShopping">采购清单</el-button><el-button :icon="Printer" @click="handlePrint">打印 / 导出 PDF</el-button></div>
     </div>
 
+    <el-dialog v-model="shoppingVisible" title="采购清单" width="70%">
+      <p>按菜品列出原始食材和用量，请核对并自行合并相同食材。</p>
+      <el-date-picker v-model="shoppingRange" type="daterange" value-format="YYYY-MM-DD" start-placeholder="开始日期" end-placeholder="结束日期" /><el-table :data="filteredShopping"><el-table-column label="已购买" width="80"><template #default="{row}"><el-checkbox v-model="row.checked" /></template></el-table-column><el-table-column prop="date" label="日期"/><el-table-column prop="dish" label="菜品"/><el-table-column prop="ingredients" label="食材及用量"/></el-table>
+    </el-dialog>
+    <el-dialog v-model="replaceVisible" title="替换餐次">
+      <p>从本计划其他日期选择相同餐次。替换后整份计划需重新确认。</p>
+      <el-select v-model="sourceMeal" placeholder="选择来源餐次"><el-option v-for="item in replacementOptions" :key="item.id" :value="item.id" :label="item.label"/></el-select>
+      <template #footer><el-button @click="replaceVisible=false">取消</el-button><el-button type="primary" :disabled="!sourceMeal" @click="replaceMeal">替换</el-button></template>
+    </el-dialog>
     <!-- 按天切换 -->
     <el-row :gutter="16" class="mb-5" v-if="menus.length">
       <el-col :span="24">
@@ -89,9 +98,9 @@
                 <span class="text-lg">{{ mealIcon(meal.meal_type) }}</span>
                 <span class="font-semibold text-gray-800">{{ mealLabel(meal.meal_type) }}</span>
               </div>
-              <span class="text-sm text-gray-500">
+              <span><el-button link type="primary" @click="openReplace(meal)">替换餐次</el-button><span class="text-sm text-gray-500">
                 目标 {{ meal.target_calories }} kcal / 实际 {{ meal.actual_calories }} kcal
-              </span>
+              </span></span>
             </div>
 
             <el-row :gutter="12">
@@ -263,6 +272,17 @@ const router = useRouter()
 
 const loading = ref(false)
 const activeTab = ref('analysis')
+const replaceVisible = ref(false)
+const selectedMeal = ref(null)
+const sourceMeal = ref(null)
+const replacementOptions = computed(() => menus.value.flatMap(menu => menu.meals.filter(m => m.meal_type === selectedMeal.value?.meal_type && m.id !== selectedMeal.value?.id).map(m => ({ id: m.id, label: `${menu.menu_date}：${m.dishes.map(d => d.name).join('、')}` }))))
+function openReplace(meal) { selectedMeal.value = meal; sourceMeal.value = null; replaceVisible.value = true }
+async function replaceMeal() { await api.recipes.replaceMeal(route.params.id, selectedMeal.value.id, sourceMeal.value); replaceVisible.value = false; await fetchRecipe() }
+const shoppingVisible = ref(false)
+const shoppingItems = ref([])
+const shoppingRange = ref([])
+const filteredShopping = computed(() => shoppingItems.value.filter(item => !shoppingRange.value?.length || (item.date >= shoppingRange.value[0] && item.date <= shoppingRange.value[1])))
+async function showShopping() { const result = await api.recipes.shoppingList(route.params.id); shoppingItems.value = result.items.map(item => ({ ...item, checked: false })); shoppingVisible.value = true }
 const recipe = ref({})
 const selectedDay = ref(0)
 const acting = ref('')

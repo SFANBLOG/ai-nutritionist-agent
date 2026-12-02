@@ -50,6 +50,7 @@ apiClient.interceptors.response.use(
 )
 
 const api = {
+  mealRecords: { trends: (from, to) => apiClient.get('/meal-records/trends', { params: { date_from: from, date_to: to } }), list: (date) => apiClient.get('/meal-records/', { params: { record_date: date } }), add: (data) => apiClient.post('/meal-records/', data), remove: (id) => apiClient.delete(`/meal-records/${id}`) },
   auth: {
     login: (data) => {
       // OAuth2 密码模式:表单编码
@@ -73,6 +74,8 @@ const api = {
     remove: (id) => apiClient.delete(`/health-reports/${id}`)
   },
   recipes: {
+    replaceMeal: (id, target, source) => apiClient.post(`/recipes/${id}/meals/${target}/replace-from/${source}`),
+    shoppingList: (id) => apiClient.get(`/recipes/${id}/shopping-list`),
     list: () => apiClient.get('/recipes/'),
     get: (id) => apiClient.get(`/recipes/${id}`),
     menus: (id) => apiClient.get(`/recipes/${id}/menus`),

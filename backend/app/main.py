@@ -113,6 +113,8 @@ app.include_router(files.router, prefix=PREFIX)
 # MCP 工具层与 A2A 智能体对话
 app.include_router(mcp_router, prefix=PREFIX)
 app.include_router(agent.router, prefix=PREFIX)
+from app.api import meal_records
+app.include_router(meal_records.router, prefix=PREFIX)
 
 
 @app.get("/", tags=["系统"], summary="根路径")

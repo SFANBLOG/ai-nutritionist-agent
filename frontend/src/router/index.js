@@ -8,6 +8,7 @@ const routes = [
       { path: '', name: 'Dashboard', component: () => import('@/views/Dashboard.vue'), meta: { title: '控制台' } },
       { path: 'health-reports', name: 'HealthReports', component: () => import('@/views/HealthReports.vue'), meta: { title: '健康报告' } },
       { path: 'health-reports/:id', name: 'HealthReportDetail', component: () => import('@/views/HealthReportDetail.vue'), meta: { title: '报告详情' } },
+      { path: 'meal-records', name: 'MealRecords', component: () => import('@/views/MealRecords.vue'), meta: { title: '饮食记录' } },
       { path: 'preferences', name: 'Preferences', component: () => import('@/views/Preferences.vue'), meta: { title: '口味偏好' } },
       { path: 'recipes', name: 'Recipes', component: () => import('@/views/Recipes.vue'), meta: { title: '我的食谱' } },
       { path: 'assistant', name: 'Assistant', component: () => import('@/views/Assistant.vue'), meta: { title: 'AI 营养助手' } },

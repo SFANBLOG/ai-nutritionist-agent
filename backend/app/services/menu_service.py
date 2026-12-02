@@ -136,13 +136,14 @@ def generate_and_persist(
     }
 
     # HITL 闸门状态
-    if human_gate:
+    all_passed = all((entry["result"].get("review_result") or {}).get("passed", False)
+                     for entry in days_data) and len(days_data) == days
+    if human_gate or not all_passed:
         recipe.status = RecipeStatus.PENDING_REVIEW
         recipe.review_status = "pending"
     else:
         recipe.status = RecipeStatus.ACTIVE
-        passed = (first.get("review_result", {}) or {}).get("passed", False)
-        recipe.review_status = "approved" if passed else "pending"
+        recipe.review_status = "approved"
 
     if human_notes is not None:
         recipe.human_notes = human_notes

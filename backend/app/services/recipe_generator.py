@@ -381,6 +381,7 @@ class RecipeGenerator:
         recipe: Dict[str, Any],
         parsed_metrics: Dict[str, Any],
         target_calories: int,
+        preferences: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """基于规则的食谱审核(不依赖 LLM)
 
@@ -412,6 +413,12 @@ class RecipeGenerator:
             for bad in condition["avoid"]:
                 if bad and bad in dish_text:
                     issues.append(f"检测到与「{condition['tag']}」相冲突的食材:{bad}")
+
+        for preference in preferences or []:
+            if preference.get("preference_type") in ("allergy", "disliked_food"):
+                value = str(preference.get("preference_value") or "").strip()
+                if value and value.casefold() in dish_text.casefold():
+                    issues.append(f"检测到用户禁忌或过敏食材:{value}")
 
         if not recipe.get("meals"):
             issues.append("食谱未包含任何餐次安排")

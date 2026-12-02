@@ -1,5 +1,6 @@
 """食谱接口模块(多日菜单 + HITL 人工确认闸门)"""
 from typing import List
+import json
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -9,7 +10,7 @@ from app.core.database import get_db
 from app.core.security import get_current_user
 from app.core.time_utils import now_cn
 from app.models.health_report import HealthReport
-from app.models.recipe import Recipe, RecipeStatus, TastePreference
+from app.models.recipe import Recipe, RecipeStatus, TastePreference, Dish
 from app.models.user import User
 from app.schemas.recipe import (
     RecipeGenerate,
@@ -106,6 +107,55 @@ def get_recipe_menus(
     from app.services.menu_service import serialize_daily_menu
 
     return [serialize_daily_menu(dm) for dm in recipe.daily_menus]
+
+
+@router.post("/{recipe_id}/meals/{meal_id}/replace-from/{source_meal_id}", summary="用同计划其他日期的同类餐次替换")
+def replace_meal(recipe_id: int, meal_id: int, source_meal_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    recipe = _get_owned_recipe(recipe_id, db, current_user)
+    meals = [meal for menu in recipe.daily_menus for meal in menu.meals]
+    target = next((m for m in meals if m.id == meal_id), None)
+    source = next((m for m in meals if m.id == source_meal_id), None)
+    if not target or not source or target.id == source.id or target.meal_type != source.meal_type:
+        raise HTTPException(status_code=400, detail="请选择同一计划内其他日期的相同餐次")
+    fields = ('name','description','ingredients','cooking_method','calories','protein','carbohydrate','fat','fiber','tips')
+    target.dishes = [Dish(**{k: getattr(d, k) for k in fields}) for d in source.dishes]
+    target.actual_calories = sum(d.calories or 0 for d in target.dishes)
+    menu = target.menu
+    for column, field in [('total_calories','calories'), ('total_protein','protein'), ('total_carbohydrate','carbohydrate'), ('total_fat','fat')]:
+        setattr(menu, column, sum(getattr(d, field) or 0 for m in menu.meals for d in m.dishes))
+    try:
+        meta = json.loads(menu.notes or '{}')
+    except (ValueError, TypeError):
+        meta = {}
+    meta['day_review'] = {'passed': False, 'issues': ['餐次已替换，等待重新审核。']}
+    menu.notes = json.dumps(meta, ensure_ascii=False)
+    recipe.total_calories = sum(m.total_calories or 0 for m in recipe.daily_menus)
+    recipe.status = RecipeStatus.PENDING_REVIEW
+    recipe.review_status = 'pending'
+    recipe.review_decision = None
+    recipe.reviewed_by = None
+    recipe.reviewed_at = None
+    info = dict(recipe.nutrition_info or {})
+    info['review'] = {'passed': False, 'issues': ['餐次已替换，请重新检查食材、禁忌与营养后确认。']}
+    info['per_day_calories'] = [m.total_calories or 0 for m in recipe.daily_menus]
+    recipe.nutrition_info = info
+    db.commit()
+    db.refresh(recipe)
+    return serialize_recipe(recipe)
+
+
+@router.get("/{recipe_id}/shopping-list", summary="生成采购清单")
+def shopping_list(recipe_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """保留食材原文和用量，不猜测单位或自动合并。"""
+    recipe = _get_owned_recipe(recipe_id, db, current_user)
+    items = []
+    for menu in recipe.daily_menus:
+        for meal in menu.meals:
+            for dish in meal.dishes:
+                if dish.ingredients:
+                    items.append({"date": menu.menu_date, "meal_type": meal.meal_type.value,
+                                  "dish": dish.name, "ingredients": dish.ingredients})
+    return {"items": items}
 
 
 @router.post("/{recipe_id}/review/approve", response_model=RecipeResponse, summary="HITL:人工批准食谱")
