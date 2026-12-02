@@ -85,6 +85,10 @@
 | 食谱生成 Agent | 输出结构化三餐食谱(规避忌口/过敏) | 营养方案 + 偏好 | 食谱 JSON |
 | 质量审核 Agent | 四个维度审核,不通过则给出修改意见并触发返工 | 食谱 + 健康分析 | 审核结论 |
 
+四个节点分别位于 `backend/app/agents/` 的独立模块中，由 `NutritionAgentWorkflow` 通过混入类组合，使用共享 `NutritionState` 传递分析、检索结果、方案与食谱；它们共享工作流的模型、知识库和生成器，并非独立部署的服务。质量审核的模型输入包括健康分析、指标、用户偏好及忌口、营养方案和食谱；规则问题与模型意见写入 `revision_notes`，自动返工时供食谱生成节点参考。模型审核仅在回复以 `PASS` 开头且规则无问题时通过。
+
+启用人工闸门时审核后等待人工决策，不自动回边；关闭闸门时未通过会重做，达到 `MAX_REVIEW_ITERATIONS` 后带 `forced_pass` 标记和问题提示结束，不能将该标记视为食谱已无风险。模板兜底不保证能根据审核意见修正问题，仍需人工核查。
+
 ### 多日菜单(HITL 闸门)
 
 ```
@@ -143,7 +147,12 @@ ai-nutritionist-agent/
 │   │   │   ├── minio_storage.py         # 对象存储(MinIO + 本地磁盘兜底)
 │   │   │   └── recipe_generator.py      # 食谱规整/模板兜底/规则审核
 │   │   └── agents/
-│   │       └── workflow.py         # LangGraph 四 Agent 工作流
+│   │       ├── workflow.py         # 状态、依赖和 LangGraph 编排
+│   │       ├── health_analysis.py  # 健康分析节点
+│   │       ├── nutrition_planning.py # 营养规划与知识检索节点
+│   │       ├── recipe_generation.py # 食谱生成与审核反馈处理
+│   │       ├── quality_review.py   # 规则与模型质量审核
+│   │       └── prompts.py          # 各节点提示词
 │   ├── knowledge_base/
 │   │   └── default_data.py         # 13 类营养学知识种子数据
 │   ├── scripts/
