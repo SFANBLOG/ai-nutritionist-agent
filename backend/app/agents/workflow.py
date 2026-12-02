@@ -13,6 +13,11 @@ from typing import Any, Dict, List, Optional, TypedDict
 
 from langgraph.graph import END, StateGraph
 
+from .health_analysis import HealthAnalysisAgent
+from .nutrition_planning import NutritionPlanningAgent
+from .recipe_generation import RecipeGenerationAgent
+from .quality_review import QualityReviewAgent
+
 from app.core.config import settings
 from app.services.health_report_parser import HealthReportParser
 from app.services.knowledge_base import KnowledgeBase, get_knowledge_base
@@ -54,59 +59,9 @@ class NutritionState(TypedDict, total=False):
 # --------------------------------------------------------------------------
 # 提示词
 # --------------------------------------------------------------------------
-_HEALTH_ANALYSIS_PROMPT = """你是一位专业的健康分析师,擅长解读体检报告。
-请根据用户体检指标,输出一段结构化的健康分析,需包含:
-1) 各项指标解读与分级(正常/偏高/偏低);
-2) 潜在健康风险评估;
-3) 饮食层面最需要关注的 2~3 个点。
-要求语言专业、通俗易懂,控制在 400 字以内,不要输出 Markdown 表格。"""
-
-_NUTRITION_PLAN_PROMPT = """你是一位资深临床营养师。
-请结合健康分析结论与检索到的营养学知识,制定个性化营养方案,需包含:
-1) 每日总热量目标与三大营养素供能比(碳水/蛋白质/脂肪);
-2) 需要重点限制的食物类别;
-3) 推荐优先摄入的食物类别;
-4) 三餐能量分配建议。
-控制在 500 字以内,语言简洁专业。"""
-
-_RECIPE_PROMPT = """你是一位专业厨师兼注册营养师。
-请严格以 JSON 格式输出一份一日食谱,不要输出任何 JSON 以外的解释文字。
-JSON 结构如下:
-{
-  "name": "食谱名称",
-  "description": "食谱整体说明(80字以内)",
-  "meals": [
-    {
-      "meal_type": "breakfast | lunch | dinner | snack",
-      "target_calories": 500,
-      "dishes": [
-        {
-          "name": "菜品名称",
-          "description": "菜品简介",
-          "ingredients": "食材及用量",
-          "cooking_method": "烹饪方法",
-          "calories": 300,
-          "protein": 12.5,
-          "carbohydrate": 40.0,
-          "fat": 8.0,
-          "fiber": 5.0,
-          "tips": "健康提示"
-        }
-      ]
-    }
-  ],
-  "tips": ["饮食建议1", "饮食建议2"]
-}
-要求:包含早餐/午餐/晚餐,可含 1 次加餐;每餐 1~3 道菜;营养素单位分别为 kcal 与 g;
-必须完全规避用户忌口与过敏食材,并符合其健康状况的饮食禁忌。"""
-
-_REVIEW_PROMPT = """你是一位资深注册营养师,负责审核食谱质量。
-请从「营养均衡性、与健康状况的匹配度、食材禁忌、热量合理性」四个维度审核,
-如果完全合格,请以 "PASS" 开头回答;否则以 "FAIL" 开头,并简要列出需要修改的具体问题。
-回答控制在 200 字以内。"""
 
 
-class NutritionAgentWorkflow:
+class NutritionAgentWorkflow(HealthAnalysisAgent, NutritionPlanningAgent, RecipeGenerationAgent, QualityReviewAgent):
     """营养师 Agent 工作流"""
 
     def __init__(
@@ -188,163 +143,6 @@ class NutritionAgentWorkflow:
         return workflow.compile()
 
     # ------------------------------------------------------------------ 节点
-    def _health_analysis_agent(self, state: NutritionState) -> Dict[str, Any]:
-        """健康分析 Agent:解读体检指标,评估健康状况"""
-        metrics = state.get("parsed_metrics") or {}
-        fallback = self._fallback_health_analysis(metrics)
-        user_prompt = (
-            f"体检指标明细(JSON):{json.dumps(metrics, ensure_ascii=False)}\n"
-            f"体检报告原文:{state.get('report_content') or '无'}\n"
-            f"用户基础信息:{json.dumps(state.get('user_profile') or {}, ensure_ascii=False, default=str)}"
-        )
-        analysis = self._chat(_HEALTH_ANALYSIS_PROMPT, user_prompt) or fallback
-        return {
-            "health_analysis": analysis,
-            "iteration_count": 0,
-            "llm_enabled": self.llm is not None,
-            "log": (state.get("log") or []) + ["健康分析 Agent 完成"],
-        }
-
-    def _nutrition_planning_agent(self, state: NutritionState) -> Dict[str, Any]:
-        """营养规划 Agent:结合知识库制定营养方案"""
-        health_analysis = state.get("health_analysis", "")
-        metrics = state.get("parsed_metrics") or {}
-        preferences = state.get("preferences") or []
-        profile = state.get("user_profile") or {}
-
-        query = f"{health_analysis} {metrics.get('summary', '')} 饮食建议"
-        snippets: List[Dict[str, Any]] = []
-        try:
-            for item in self.knowledge_base.search(query, n_results=4):
-                meta = item.get("metadata") or {}
-                snippets.append(
-                    {
-                        "content": item["content"],
-                        "source": meta.get("source", ""),
-                        "evidence_level": meta.get("evidence_level", ""),
-                        "category": meta.get("category", ""),
-                    }
-                )
-        except Exception as exc:  # pragma: no cover
-            logger.warning("知识库检索失败: %s", exc)
-
-        target_calories = self.generator.estimate_target_calories(profile)
-        pref_text = "；".join(
-            f"{p.get('preference_type')}:{p.get('preference_value')}" for p in preferences
-        ) or "无特殊偏好"
-
-        user_prompt = (
-            f"健康分析:{health_analysis}\n\n"
-            f"检索到的营养学知识:\n"
-            + "\n---\n".join(self._render_snippet(s) for s in snippets)
-            + "\n\n"
-            f"用户偏好:{pref_text}\n"
-            f"每日目标热量参考:{target_calories} kcal"
-        )
-        plan = self._chat(_NUTRITION_PLAN_PROMPT, user_prompt) or self._fallback_plan(
-            metrics, snippets, target_calories
-        )
-        return {
-            "nutrition_plan": plan,
-            "knowledge_snippets": snippets,
-            "target_calories": target_calories,
-            "log": (state.get("log") or []) + [f"营养规划 Agent 完成(知识库召回 {len(snippets)} 条)"],
-        }
-
-    def _recipe_generation_agent(self, state: NutritionState) -> Dict[str, Any]:
-        """食谱生成 Agent:输出结构化食谱(支持按审核意见返工 / 按天多样性 / 人工修订意见)"""
-        metrics = state.get("parsed_metrics") or {}
-        profile = state.get("user_profile") or {}
-        preferences = state.get("preferences") or []
-        snippets = state.get("knowledge_snippets") or []
-        revision_notes = state.get("revision_notes") or []
-        extra_instruction = state.get("extra_instruction") or ""
-        target_calories = state.get("target_calories") or self.generator.estimate_target_calories(profile)
-
-        recipe: Optional[Dict[str, Any]] = None
-        if self.llm is not None:
-            user_prompt = (
-                f"健康分析:{state.get('health_analysis', '')}\n\n"
-                f"营养方案:{state.get('nutrition_plan', '')}\n\n"
-                f"用户偏好:{json.dumps(preferences, ensure_ascii=False, default=str)}\n"
-                f"每日目标热量:{target_calories} kcal\n"
-                f"知识库要点:\n"
-                + "\n".join(self._render_snippet(s)[:200] for s in snippets[:3])
-            )
-            if extra_instruction:
-                user_prompt += f"\n\n{extra_instruction}"
-            if revision_notes:
-                user_prompt += "\n\n上一版食谱审核未通过,请务必修正以下问题:\n- " + "\n- ".join(revision_notes)
-            raw = self._chat(_RECIPE_PROMPT, user_prompt)
-            data = self.generator.extract_json(raw) if raw else None
-            if data:
-                recipe = self.generator.normalize(data)
-
-        if recipe is None or not recipe.get("meals"):
-            day_index = int(state.get("day_index", 0) or 0)
-            recipe = self.generator.build_template_recipe(
-                metrics, profile, preferences, snippets, day_index=day_index
-            )
-
-        return {
-            "recipe": recipe,
-            "log": (state.get("log") or [])
-            + [f"食谱生成 Agent 完成(第 {state.get('iteration_count', 0) + 1} 版)"],
-        }
-
-    def _quality_review_agent(self, state: NutritionState) -> Dict[str, Any]:
-        """质量审核 Agent:审核食谱合理性"""
-        recipe = state.get("recipe") or {}
-        metrics = state.get("parsed_metrics") or {}
-        target_calories = state.get("target_calories") or 1800
-
-        rule_result = self.generator.rule_review(recipe, metrics, target_calories)
-        issues = list(rule_result["issues"])
-
-        llm_verdict = self._chat(
-            _REVIEW_PROMPT,
-            f"健康分析:{state.get('health_analysis', '')}\n\n"
-            f"体检指标:{json.dumps(metrics, ensure_ascii=False)}\n\n"
-            f"待审核食谱(JSON):{json.dumps(recipe, ensure_ascii=False)[:4000]}",
-        )
-        if llm_verdict:
-            if "PASS" not in llm_verdict.upper():
-                issues.append(llm_verdict)
-        elif not rule_result["passed"]:
-            issues = rule_result["issues"]
-
-        iteration = int(state.get("iteration_count", 0)) + 1
-        passed = not issues
-        forced_pass = False
-        if not passed and iteration >= settings.MAX_REVIEW_ITERATIONS:
-            # 达到最大重试次数,带风险提示放行,避免工作流死循环
-            passed = True
-            forced_pass = True
-
-        awaiting_human = bool(self.human_gate)
-        verdict = "通过" if passed else "不通过"
-        log_msg = f"质量审核 Agent 第 {iteration} 轮:{verdict}"
-        if awaiting_human:
-            log_msg += "(待人工确认)"
-
-        return {
-            "review_result": {
-                "passed": passed,
-                "forced_pass": forced_pass,
-                "issues": issues,
-                "iteration": iteration,
-                "llm_verdict": llm_verdict or "（规则引擎审核）",
-                "rule_summary": rule_result["summary"],
-                "awaiting_human": awaiting_human,
-            },
-            "review_passed": passed,
-            # HITL 闸门开启时不自动回边:以 awaiting_human 标记,由人工决定后续
-            "awaiting_human": awaiting_human,
-            "iteration_count": iteration,
-            "revision_notes": issues,
-            "log": (state.get("log") or []) + [log_msg],
-        }
-
     def _should_revise(self, state: NutritionState) -> str:
         """条件边:判断是否需要退回重做"""
         if state.get("review_passed"):
